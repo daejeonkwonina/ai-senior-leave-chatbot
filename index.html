@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 선임 · 연차 챗봇</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", sans-serif;
+         background: #f4f5f7; color: #1d1d1f; height: 100vh; display: flex; flex-direction: column; }
+  header { background: #fff; border-bottom: 1px solid #e3e3e6; padding: 14px 20px;
+           display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 17px; margin: 0; }
+  header small { color: #777; font-weight: normal; margin-left: 6px; }
+  header button { border: 1px solid #ccc; background: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  #대화 { flex: 1; overflow-y: auto; padding: 20px; max-width: 760px; width: 100%; margin: 0 auto; }
+  .줄 { display: flex; margin: 10px 0; }
+  .줄.나 { justify-content: flex-end; }
+  .풍선 { max-width: 80%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; line-height: 1.55; font-size: 15px; }
+  .봇 .풍선 { background: #fff; border: 1px solid #e3e3e6; border-top-left-radius: 4px; }
+  .나 .풍선 { background: #2f6fed; color: #fff; border-top-right-radius: 4px; }
+  .계산 .풍선 { background: #f0f6ff; border-color: #c9dcff; }
+  .계산 .풍선::before { content: "🧮 프로그램 계산 결과"; display: block; font-size: 12px; color: #2f6fed; margin-bottom: 4px; }
+  .아이콘 { width: 30px; height: 30px; border-radius: 50%; background: #e8eefc; display: grid; place-items: center; margin-right: 8px; flex: none; }
+  .버튼들 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .버튼들 button, a.링크 { border: 1px solid #2f6fed; color: #2f6fed; background: #fff; border-radius: 999px;
+            padding: 6px 12px; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-block; }
+  .버튼들 button:hover, a.링크:hover { background: #2f6fed; color: #fff; }
+  .버튼들 button:disabled { opacity: .4; cursor: default; background: #fff; color: #2f6fed; }
+  a.링크 { margin-top: 8px; }
+  form { background: #fff; border-top: 1px solid #e3e3e6; padding: 12px; }
+  .입력줄 { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; }
+  textarea { flex: 1; resize: none; border: 1px solid #ccc; border-radius: 10px; padding: 10px; font: inherit; height: 44px; }
+  form button { background: #2f6fed; color: #fff; border: 0; border-radius: 10px; padding: 0 18px; font-size: 15px; cursor: pointer; }
+  form button:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 AI 선임 <small>연차 챗봇</small></h1>
+  <span><a href="/slides" target="_blank" style="margin-right:10px;color:#2f6fed;text-decoration:none;font-size:14px">📊 소개 슬라이드</a><button id="새대화">새 대화</button></span>
+</header>
+<div id="대화"></div>
+<form id="입력폼">
+  <div class="입력줄">
+    <textarea id="입력" placeholder="예) 12월에 이틀 쉬고 싶어요   (Enter 보내기 · Shift+Enter 줄바꿈)"></textarea>
+    <button id="보내기">보내기</button>
+  </div>
+</form>
+<script>
+const 대화 = document.getElementById("대화");
+const 입력 = document.getElementById("입력");
+const 보내기 = document.getElementById("보내기");
+
+function 말풍선(누구, 말) {
+  const 줄 = document.createElement("div");
+  줄.className = "줄 " + 누구 + (말.계산 ? " 계산" : "");
+  if (누구 === "봇") 줄.innerHTML = '<div class="아이콘">🤖</div>';
+  const 풍선 = document.createElement("div");
+  풍선.className = "풍선";
+  풍선.textContent = 말.글;
+  if (말.버튼) {
+    const 묶음 = document.createElement("div");
+    묶음.className = "버튼들";
+    말.버튼.forEach((글, i) => {
+      const b = document.createElement("button");
+      b.textContent = (i + 1) + ". " + 글;
+      b.onclick = () => { 묶음.querySelectorAll("button").forEach(x => x.disabled = true); 묻기(b.textContent, i); };
+      묶음.appendChild(b);
+    });
+    풍선.appendChild(묶음);
+  }
+  if (말.신청서) {
+    // 서버가 보내 준 신청서 HTML을 새 탭으로 열기
+    const 주소 = URL.createObjectURL(new Blob([말.신청서], { type: "text/html" }));
+    const a = document.createElement("a");
+    a.className = "링크"; a.href = 주소; a.target = "_blank"; a.textContent = "📄 신청서 열기";
+    풍선.appendChild(document.createElement("br"));
+    풍선.appendChild(a);
+  }
+  줄.appendChild(풍선);
+  대화.appendChild(줄);
+  대화.scrollTop = 대화.scrollHeight;
+  return 줄;
+}
+
+// 대화 상태(몇 단계인지, 이름, 후보 날짜)는 브라우저가 들고 있다가 매번 같이 보내요.
+let 상태 = null;
+async function 서버(내용) {
+  const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ ...내용, 상태 }) });
+  const 답 = await r.json();
+  상태 = 답.상태;
+  return 답.말;
+}
+
+async function 묻기(글, 번호) {
+  말풍선("나", { 글 });
+  const 기다림 = 말풍선("봇", { 글: "생각하는 중… ⏳" });
+  보내기.disabled = true;
+  try {
+    const 답 = await 서버({ 글, 번호 });
+    기다림.remove();
+    답.forEach(말 => 말풍선("봇", 말));
+  } catch (e) {
+    기다림.remove();
+    말풍선("봇", { 글: "❗ 챗봇 서버와 연결이 안 돼요. 잠시 뒤 다시 해 보세요." });
+  }
+  보내기.disabled = false;
+  입력.focus();
+}
+
+document.getElementById("입력폼").onsubmit = e => {
+  e.preventDefault();
+  const 글 = 입력.value.trim();
+  if (!글 || 보내기.disabled) return;
+  입력.value = "";
+  묻기(글);
+};
+입력.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); document.getElementById("입력폼").requestSubmit(); }
+});
+async function 처음() {
+  대화.innerHTML = "";
+  (await 서버({ 새대화: true })).forEach(말 => 말풍선("봇", 말));
+  입력.focus();
+}
+document.getElementById("새대화").onclick = 처음;
+처음();
+</script>
+</body>
+</html>
