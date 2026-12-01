@@ -1,0 +1,6 @@
+# API 키가 들어 있는 파일 — 절대 올리지 않기
+.env
+__pycache__/
+신청서/
+.vercel
+.DS_Store

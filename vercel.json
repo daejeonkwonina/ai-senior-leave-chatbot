@@ -1,0 +1,9 @@
+{
+  "functions": {
+    "api/chat.py": {
+      "includeFiles": "{*.py,*.md,현황.html}",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [{ "source": "/slides", "destination": "/slides.html" }]
+}
